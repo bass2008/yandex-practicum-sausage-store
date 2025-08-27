@@ -38,6 +38,3 @@ bin/
 build/
 /bin1/
 java/build/**
-# Allow IDE dirs for checker
-!.idea/
-!.vscode/
