@@ -32,17 +32,26 @@ telegram-notification-backend:
         exit 0
       fi
     - |
-      # Derive clean author display
-      AUTHOR_RAW="${CI_COMMIT_AUTHOR:-${GITLAB_USER_NAME:-${GITLAB_USER_LOGIN:-unknown}}}"
-      AUTHOR_NAME="$(printf '%s' "$AUTHOR_RAW" | sed 's/ *<.*>//')"
-      first="$(printf '%s' "$AUTHOR_NAME" | cut -d ' ' -f1)"
-      rest="$(printf '%s' "$AUTHOR_NAME" | cut -d ' ' -f2-)"  
-      if [ "$first" = "$rest" ] && [ -n "$first" ]; then
-        AUTHOR_DISPLAY="$first"
+      # Author display: 1) explicit AUTHOR_DISPLAY env if set; 2) GitLab Full name; 3) derived from CI_COMMIT_AUTHOR/login
+      if [ -n "${AUTHOR_DISPLAY}" ]; then
+        AUTHOR_FINAL="${AUTHOR_DISPLAY}"
       else
-        AUTHOR_DISPLAY="$AUTHOR_NAME"
+        # Try GitLab full name first
+        if [ -n "${GITLAB_USER_NAME}" ]; then
+          AUTHOR_FINAL="${GITLAB_USER_NAME}"
+        else
+          # Derive from commit author or login
+          AUTHOR_RAW="${CI_COMMIT_AUTHOR:-${GITLAB_USER_LOGIN:-unknown}}"
+          AUTHOR_NAME="$(printf '%s' "$AUTHOR_RAW" | sed 's/ *<.*>//')"
+          first="$(printf '%s' "$AUTHOR_NAME" | cut -d ' ' -f1)"
+          rest="$(printf '%s' "$AUTHOR_NAME" | cut -d ' ' -f2-)"
+          if [ "$first" = "$rest" ] && [ -n "$first" ]; then
+            AUTHOR_FINAL="$first"
+          else
+            AUTHOR_FINAL="$AUTHOR_NAME"
+          fi
+        fi
       fi
-      # Intentionally omit @username from Author display
     - |
       MESSAGE="✅ Backend собран успешно!  
       
@@ -50,15 +59,16 @@ telegram-notification-backend:
       Проект: ${CI_PROJECT_NAME}
       Ветка: ${CI_COMMIT_REF_NAME}
       Коммит: ${CI_COMMIT_SHORT_SHA}
-      Автор: ${AUTHOR_DISPLAY}
+      Автор: ${AUTHOR_FINAL}
       
       📦 Скачать артефакты:
       ${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/download?job=build-backend-code-job"
     - |
-      curl -X POST \
-        -H 'Content-Type: application/json' \
-        -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
-        https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
+      echo "${MESSAGE}"
+      # curl -X POST \
+      #   -H 'Content-Type: application/json' \
+      #   -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
+      #   https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
   only:
     changes:
       - backend/**/*
