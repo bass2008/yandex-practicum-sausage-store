@@ -63,10 +63,10 @@ telegram-notification-frontend:
       ${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/download?job=build-frontend-code-job"
     - |
       echo "${MESSAGE}"
-      # curl -X POST \
-      #   -H 'Content-Type: application/json' \
-      #   -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
-      #   https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
+      curl -X POST \
+        -H 'Content-Type: application/json' \
+        -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
+        https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
   only:
     changes:
       - frontend/**/*
