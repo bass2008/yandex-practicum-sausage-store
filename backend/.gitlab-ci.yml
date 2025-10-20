@@ -19,6 +19,21 @@ build-backend-code-job:
     changes:
       - backend/**/*
 
+upload-backend-release:
+  stage: release
+  image: maven:3.8-openjdk-16
+  needs:
+    - build-backend-code-job
+  script:
+    - cd backend
+    - >
+      mvn deploy -DskipTests
+      -Dmaven.repo.local=${CI_PROJECT_DIR}/.m2/repository
+      -s settings.xml -Dversion.application=${VERSION}
+  only:
+    changes:
+      - backend/**/*
+
 telegram-notification-backend:
   stage: notify
   image: alpine:3.15
@@ -65,10 +80,10 @@ telegram-notification-backend:
       ${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/download?job=build-backend-code-job"
     - |
       echo "${MESSAGE}"
-      curl -X POST \
-        -H 'Content-Type: application/json' \
-        -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
-        https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
+      # curl -X POST \
+      #   -H 'Content-Type: application/json' \
+      #   -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
+      #   https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
   only:
     changes:
       - backend/**/*

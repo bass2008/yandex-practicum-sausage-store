@@ -1,6 +1,7 @@
 stages:
   - build
   - notify
+  - release
 
 include:
   - local: backend/.gitlab-ci.yml

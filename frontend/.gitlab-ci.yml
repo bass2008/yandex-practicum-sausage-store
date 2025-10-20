@@ -19,6 +19,23 @@ build-frontend-code-job:
     changes:
       - frontend/**/*
 
+upload-frontend-release:
+  stage: release
+  image: alpine:3.15
+  needs:
+    - build-frontend-code-job
+  script:
+    - apk add --no-cache curl
+    - cd frontend/dist
+    - tar czvf sausage-store-${VERSION}.tar.gz frontend
+    - >
+      curl -v -u "${NEXUS_REPO_USER}:${NEXUS_REPO_PASS}"
+      --upload-file sausage-store-${VERSION}.tar.gz
+      ${NEXUS_REPO_URL}/repository/${NEXUS_REPO_FRONTEND_NAME}/sausage-store/${VERSION}/sausage-store-${VERSION}.tar.gz
+  only:
+    changes:
+      - frontend/**/*
+
 telegram-notification-frontend:
   stage: notify
   image: alpine:3.15
@@ -63,10 +80,10 @@ telegram-notification-frontend:
       ${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/download?job=build-frontend-code-job"
     - |
       echo "${MESSAGE}"
-      curl -X POST \
-        -H 'Content-Type: application/json' \
-        -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
-        https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
+      # curl -X POST \
+      #   -H 'Content-Type: application/json' \
+      #   -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
+      #   https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
   only:
     changes:
       - frontend/**/*
