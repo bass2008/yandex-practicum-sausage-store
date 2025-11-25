@@ -8,6 +8,9 @@ User=backend
 WorkingDirectory=/opt/sausage-store/bin
 Environment=REPORT_PATH=/var/sausage-store/reports
 Environment=LOG_PATH=/var/sausage-store/logs
+Environment=SPRING_DATASOURCE_URL=jdbc:h2:mem:ecommercedb
+Environment=SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.h2.Driver
+Environment=SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.H2Dialect
 ExecStart=/usr/lib/jvm/java-17-openjdk-amd64/bin/java -jar /opt/sausage-store/bin/sausage-store.jar
 Restart=on-failure
 SuccessExitStatus=143
