@@ -76,7 +76,7 @@ deploy:
    script:
      - scp frontend/deploy.sh ${DEV_USER}@${DEV_HOST}:/tmp/frontend-deploy.sh
      - ssh ${DEV_USER}@${DEV_HOST} "chmod +x /tmp/frontend-deploy.sh"
-     - ssh ${DEV_USER}@${DEV_HOST} "ARCHIVE_PATH=/tmp/frontend-dist-${VERSION}.tar.gz /tmp/frontend-deploy.sh"
+     - ssh ${DEV_USER}@${DEV_HOST} "/tmp/frontend-deploy.sh /tmp/frontend-dist-${VERSION}.tar.gz"
    needs:
      - job: build
        artifacts: false

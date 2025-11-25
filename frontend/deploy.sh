@@ -1,7 +1,7 @@
 #!/bin/bash
 set -xe
 
-ARCHIVE_PATH="${ARCHIVE_PATH:-/tmp/frontend-dist.tar.gz}"
+ARCHIVE_PATH="${1:-${ARCHIVE_PATH:-/tmp/frontend-dist.tar.gz}}"
 TARGET_DIR="/opt/sausage-store/static/dist/frontend"
 
 if [ ! -f "$ARCHIVE_PATH" ]; then
