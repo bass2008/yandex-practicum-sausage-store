@@ -1,90 +1,116 @@
+cache:
+  paths:
+    - ${CI_PROJECT_DIR}/.m2/repository
+
 variables:
-  VERSION: 1.0.${CI_PIPELINE_ID}
-  MAVEN_REPO_PATH: ${CI_PROJECT_DIR}/.m2/repository
+   VERSION: 1.0.${CI_COMMIT_SHORT_SHA}
+   MAVEN_REPO_PATH: ${CI_PROJECT_DIR}/.m2/repository
+   JAVA_OPTS: -XX:MaxRAMPercentage=90 # для того, чтобы Maven не съел всю свободную оперативку
 
-build-backend-code-job:
-  stage: build
-  image: maven:3.8-openjdk-16
-  script:
-    - cd backend
-    - mvn package -Dversion.application=${VERSION} -Dmaven.repo.local=${MAVEN_REPO_PATH}
-  artifacts:
-    paths:
-      - backend/target/sausage-store-*.jar
-    expire_in: 1 week
-  cache:
-    paths:
-      - ${MAVEN_REPO_PATH}
-  only:
-    changes:
-      - backend/**/*
+stages:
+   - build
+   - release
+   - deploy
 
-upload-backend-release:
-  stage: release
-  image: maven:3.8-openjdk-16
-  needs:
-    - build-backend-code-job
-  script:
-    - cd backend
-    - >
-      mvn deploy -DskipTests
-      -Dmaven.repo.local=${CI_PROJECT_DIR}/.m2/repository
-      -s settings.xml -Dversion.application=${VERSION}
-  only:
-    changes:
-      - backend/**/*
+build:
+   stage: build
+   image: maven:3.8-openjdk-17
+   script:
+      - cd backend
+      - >
+         mvn package
+         -Dversion.application=${VERSION}
+         -Dmaven.repo.local=${MAVEN_REPO_PATH}
+   rules: # rules и only в данных случаях взаимозаменяемы
+      - changes:
+           - backend/**/*
 
-telegram-notification-backend:
-  stage: notify
-  image: alpine:3.15
-  dependencies:
-    - build-backend-code-job
-  script:
-    - apk add --no-cache curl
-    - |
-      if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
-        echo "Telegram credentials not set. Skipping notification."
-        exit 0
-      fi
-    - |
-      # Author display: 1) explicit AUTHOR_DISPLAY env if set; 2) GitLab Full name; 3) derived from CI_COMMIT_AUTHOR/login
-      if [ -n "${AUTHOR_DISPLAY}" ]; then
-        AUTHOR_FINAL="${AUTHOR_DISPLAY}"
-      else
-        # Try GitLab full name first
-        if [ -n "${GITLAB_USER_NAME}" ]; then
-          AUTHOR_FINAL="${GITLAB_USER_NAME}"
-        else
-          # Derive from commit author or login
-          AUTHOR_RAW="${CI_COMMIT_AUTHOR:-${GITLAB_USER_LOGIN:-unknown}}"
-          AUTHOR_NAME="$(printf '%s' "$AUTHOR_RAW" | sed 's/ *<.*>//')"
-          first="$(printf '%s' "$AUTHOR_NAME" | cut -d ' ' -f1)"
-          rest="$(printf '%s' "$AUTHOR_NAME" | cut -d ' ' -f2-)"
-          if [ "$first" = "$rest" ] && [ -n "$first" ]; then
-            AUTHOR_FINAL="$first"
-          else
-            AUTHOR_FINAL="$AUTHOR_NAME"
-          fi
-        fi
-      fi
-    - |
-      MESSAGE="✅ Backend собран успешно!  
-      
-      Версия: ${VERSION}
-      Проект: ${CI_PROJECT_NAME}
-      Ветка: ${CI_COMMIT_REF_NAME}
-      Коммит: ${CI_COMMIT_SHORT_SHA}
-      Автор: ${AUTHOR_FINAL}
-      
-      📦 Скачать артефакты:
-      ${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/download?job=build-backend-code-job"
-    - |
-      echo "${MESSAGE}"
-      # curl -X POST \
-      #   -H 'Content-Type: application/json' \
-      #   -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
-      #   https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
-  only:
-    changes:
-      - backend/**/*
-  when: on_success
+release:
+   stage: release
+   image: maven:3.8-openjdk-17
+   script:
+      - cd backend
+      - >
+         mvn deploy -DskipTests -s settings.xml
+         -Dversion.application=${VERSION}
+         -Dmaven.repo.local=${MAVEN_REPO_PATH}
+   rules:
+      - changes:
+           - backend/**/*
+
+deploy:
+   stage: deploy
+   image: alpine:3.15
+   before_script:
+     # устанавливаем ssh-agent и openssh-клиент при необходимости
+     - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client )
+     - eval $(ssh-agent -s)
+     # добавляем приватный ключ из переменной CI
+     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+     # подготавливаем директорию ~/.ssh и known_hosts
+     - mkdir -p ~/.ssh
+     - chmod 700 ~/.ssh
+     - |
+       if [ -n "$DEV_HOST" ]; then
+         ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts || true
+       fi
+     - |
+       if [ -n "$SSH_KNOWN_HOSTS" ]; then
+         echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+       fi
+     - chmod 644 ~/.ssh/known_hosts || true
+   script:
+     - scp ./backend/sausage-store-backend.service ${DEV_USER}@${DEV_HOST}:/home/${DEV_USER}/sausage-store-backend.service
+     - |
+       ssh ${DEV_USER}@${DEV_HOST} "export CURRENT_VERSION=${VERSION}; \
+         export VERSION=${VERSION}; \
+         export DEV_HOST=${DEV_HOST}; \
+         export NEXUS_REPO_URL=${NEXUS_REPO_URL}; \
+         export NEXUS_REPO_BACKEND_NAME=${NEXUS_REPO_BACKEND_NAME}; \
+         export NEXUS_REPO_USER=${NEXUS_REPO_USER}; \
+         export NEXUS_REPO_PASS=${NEXUS_REPO_PASS}; \ 
+         setsid /bin/bash -s " < ./backend/deploy.sh
+   environment:
+     name: production/backend
+     url: http://std-043-16.praktikum-services.tech/api/products
+     deployment_tier: production
+   rules:
+     - changes:
+          - backend/**/*
+
+rollback-backend:
+   stage: deploy
+   image: alpine:3.15
+   before_script:
+     - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client )
+     - eval $(ssh-agent -s)
+     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+     - mkdir -p ~/.ssh
+     - chmod 700 ~/.ssh
+     - |
+       if [ -n "$DEV_HOST" ]; then
+         ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts || true
+       fi
+     - |
+       if [ -n "$SSH_KNOWN_HOSTS" ]; then
+         echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+       fi
+     - chmod 644 ~/.ssh/known_hosts || true
+   script:
+     - |
+       TARGET_VERSION=${ROLLBACK_VERSION:-$VERSION}
+       echo "Rollback backend to version ${TARGET_VERSION}"
+       export VERSION="$TARGET_VERSION"
+     - scp ./backend/sausage-store-backend.service ${DEV_USER}@${DEV_HOST}:/home/${DEV_USER}/sausage-store-backend.service
+     - |
+       ssh ${DEV_USER}@${DEV_HOST} "export VERSION=${VERSION}; \
+         export DEV_HOST=${DEV_HOST}; \
+         export NEXUS_REPO_URL=${NEXUS_REPO_URL}; \
+         export NEXUS_REPO_BACKEND_NAME=${NEXUS_REPO_BACKEND_NAME}; \
+         export NEXUS_REPO_USER=${NEXUS_REPO_USER}; \
+         export NEXUS_REPO_PASS=${NEXUS_REPO_PASS}; \
+         setsid /bin/bash -s " < ./backend/deploy.sh
+   environment:
+     name: production/backend
+   when: manual
+   allow_failure: true
