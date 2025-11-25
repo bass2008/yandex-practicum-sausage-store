@@ -2,7 +2,7 @@
 set -xe
 
 ARCHIVE_PATH="${1:-${ARCHIVE_PATH:-/tmp/frontend-dist.tar.gz}}"
-TARGET_DIR="/opt/sausage-store/static/dist/frontend"
+TARGET_DIR="/opt/sausage-store/static/dist/frontend/frontend"
 
 if [ ! -f "$ARCHIVE_PATH" ]; then
   echo "Archive $ARCHIVE_PATH not found" >&2
