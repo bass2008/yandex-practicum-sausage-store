@@ -1,90 +1,113 @@
+cache:
+  paths:
+    - frontend/dist/frontend
+
 variables:
-  VERSION: 1.0.${CI_PIPELINE_ID}
+  VERSION: 1.0.${CI_COMMIT_SHORT_SHA}
 
-build-frontend-code-job:
-  stage: build
-  image: node:16-alpine
-  script:
-    - cd frontend
-    - npm install
-    - npm run build
-  artifacts:
-    paths:
-      - frontend/dist/frontend
-    expire_in: 1 week
-  cache:
-    paths:
-      - frontend/node_modules
-  only:
-    changes:
-      - frontend/**/*
+stages:
+   - build
+   - release
+   - deploy
 
-upload-frontend-release:
-  stage: release
-  image: alpine:3.15
-  needs:
-    - build-frontend-code-job
-  script:
-    - apk add --no-cache curl
-    - cd frontend/dist
-    - tar czvf sausage-store-${VERSION}.tar.gz frontend
-    - >
-      curl -v -u "${NEXUS_REPO_USER}:${NEXUS_REPO_PASS}"
-      --upload-file sausage-store-${VERSION}.tar.gz
-      ${NEXUS_REPO_URL}/repository/${NEXUS_REPO_FRONTEND_NAME}/sausage-store/${VERSION}/sausage-store-${VERSION}.tar.gz
-  only:
-    changes:
-      - frontend/**/*
+build:
+   stage: build
+   script:
+     - cd frontend
+     - npm install
+     - npm run build
+   only:
+     changes:
+     - frontend/**/*
 
-telegram-notification-frontend:
-  stage: notify
-  image: alpine:3.15
-  dependencies:
-    - build-frontend-code-job
-  script:
-    - apk add --no-cache curl
-    - |
-      if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
-        echo "Telegram credentials not set. Skipping notification."
-        exit 0
-      fi
-    - |
-      # Author display: 1) explicit AUTHOR_DISPLAY env if set; 2) GitLab Full name; 3) derived from CI_COMMIT_AUTHOR/login
-      if [ -n "${AUTHOR_DISPLAY}" ]; then
-        AUTHOR_FINAL="${AUTHOR_DISPLAY}"
-      else
-        if [ -n "${GITLAB_USER_NAME}" ]; then
-          AUTHOR_FINAL="${GITLAB_USER_NAME}"
-        else
-          AUTHOR_RAW="${CI_COMMIT_AUTHOR:-${GITLAB_USER_LOGIN:-unknown}}"
-          AUTHOR_NAME="$(printf '%s' "$AUTHOR_RAW" | sed 's/ *<.*>//')"
-          first="$(printf '%s' "$AUTHOR_NAME" | cut -d ' ' -f1)"
-          rest="$(printf '%s' "$AUTHOR_NAME" | cut -d ' ' -f2-)"
-          if [ "$first" = "$rest" ] && [ -n "$first" ]; then
-            AUTHOR_FINAL="$first"
-          else
-            AUTHOR_FINAL="$AUTHOR_NAME"
-          fi
-        fi
-      fi
-    - |
-      MESSAGE="✅ Frontend собран успешно!  
-      
-      Версия: ${VERSION}
-      Проект: ${CI_PROJECT_NAME}
-      Ветка: ${CI_COMMIT_REF_NAME}
-      Коммит: ${CI_COMMIT_SHORT_SHA}
-      Автор: ${AUTHOR_FINAL}
-      
-      📦 Скачать артефакты:
-      ${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_SHA}/download?job=build-frontend-code-job"
-    - |
-      echo "${MESSAGE}"
-      # curl -X POST \
-      #   -H 'Content-Type: application/json' \
-      #   -d "{\"chat_id\": \"${TELEGRAM_CHAT_ID}\", \"text\": \"${MESSAGE}\", \"parse_mode\": \"HTML\"}" \
-      #   https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage
-  only:
-    changes:
-      - frontend/**/*
-  when: on_success
+release:
+   stage: release
+   image: alpine:3.15
+   before_script:
+     - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client )
+     - eval $(ssh-agent -s)
+     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+     - mkdir -p ~/.ssh
+     - chmod 700 ~/.ssh 
+     - |
+       if [ -n "$DEV_HOST" ]; then
+         ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+       fi
+     - |
+       if [ -n "$SSH_KNOWN_HOSTS" ]; then
+         echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+       fi
+     - chmod 644 ~/.ssh/known_hosts || true
+   artifacts:
+     paths:
+       - frontend/dist/frontend
+   script:
+     - tar czvf sausage-store-${VERSION}.tar.gz -C frontend/dist frontend
+     - scp sausage-store-${VERSION}.tar.gz ${DEV_USER}@${DEV_HOST}:/tmp/frontend-dist-${VERSION}.tar.gz
+   only:
+     changes:
+     - frontend/**/*
+
+deploy:
+   stage: deploy
+   image: alpine:3.15
+   before_script:
+     - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client rsync )
+     - eval $(ssh-agent -s)
+     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+     - mkdir -p ~/.ssh
+     - chmod 700 ~/.ssh
+     - |
+       if [ -n "$DEV_HOST" ]; then
+         ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+       fi
+     - |
+       if [ -n "$SSH_KNOWN_HOSTS" ]; then
+         echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+       fi
+     - chmod 644 ~/.ssh/known_hosts || true
+   script:
+     - scp frontend/deploy.sh ${DEV_USER}@${DEV_HOST}:/tmp/frontend-deploy.sh
+     - ssh ${DEV_USER}@${DEV_HOST} "chmod +x /tmp/frontend-deploy.sh"
+     - ssh ${DEV_USER}@${DEV_HOST} "ARCHIVE_PATH=/tmp/frontend-dist-${VERSION}.tar.gz /tmp/frontend-deploy.sh"
+   needs:
+     - job: build
+       artifacts: false
+   environment:
+     name: production/frontend
+     url: http://std-043-16.praktikum-services.tech/
+     deployment_tier: production
+   only:
+     changes:
+     - frontend/**/*
+
+rollback-frontend:
+   stage: deploy
+   image: alpine:3.15
+   before_script:
+     - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client rsync )
+     - eval $(ssh-agent -s)
+     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+     - mkdir -p ~/.ssh
+     - chmod 700 ~/.ssh
+     - |
+       if [ -n "$DEV_HOST" ]; then
+         ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+       fi
+     - |
+       if [ -n "$SSH_KNOWN_HOSTS" ]; then
+         echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+       fi
+     - chmod 644 ~/.ssh/known_hosts || true
+   script:
+     - |
+       TARGET_VERSION=${ROLLBACK_VERSION:-$VERSION}
+       echo "Rollback frontend to version ${TARGET_VERSION}"
+       export VERSION="$TARGET_VERSION"
+     - scp frontend/deploy.sh ${DEV_USER}@${DEV_HOST}:/tmp/frontend-deploy.sh
+     - ssh ${DEV_USER}@${DEV_HOST} "chmod +x /tmp/frontend-deploy.sh"
+     - ssh ${DEV_USER}@${DEV_HOST} "ARCHIVE_PATH=/tmp/frontend-dist-${VERSION}.tar.gz /tmp/frontend-deploy.sh"
+   environment:
+     name: production/frontend
+   when: manual
+   allow_failure: true
