@@ -1,17 +1,28 @@
 [Unit]
-Description=Sausage Store Backend (Spring Boot)
+Description=Sausage Store Backend
 After=network.target
 
 [Service]
 Type=simple
 User=backend
+Group=backend
 WorkingDirectory=/opt/sausage-store/bin
 Environment=REPORT_PATH=/var/sausage-store/reports
 Environment=LOG_PATH=/var/sausage-store/logs
-Environment=SPRING_DATASOURCE_URL=jdbc:h2:mem:ecommercedb
-Environment=SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.h2.Driver
-Environment=SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.H2Dialect
-ExecStart=/usr/lib/jvm/java-17-openjdk-amd64/bin/java -jar /opt/sausage-store/bin/sausage-store.jar
+
+Environment=PSQL_USER="%PSQL_USER%"
+Environment=PSQL_PASSWORD="%PSQL_PASSWORD%"
+Environment=PSQL_HOST="%PSQL_HOST%"
+Environment=PSQL_DBNAME="%PSQL_DBNAME%"
+Environment=PSQL_PORT="%PSQL_PORT%"
+
+Environment=SPRING_DATASOURCE_URL="jdbc:postgresql://${PSQL_HOST}:${PSQL_PORT}/${PSQL_DBNAME}?ssl=true"
+Environment=SPRING_DATASOURCE_USERNAME="${PSQL_USER}"
+Environment=SPRING_DATASOURCE_PASSWORD="${PSQL_PASSWORD}"
+
+Environment=SPRING_FLYWAY_ENABLED=true
+
+ExecStart=/usr/bin/java -jar /opt/sausage-store/bin/sausage-store.jar
 Restart=on-failure
 SuccessExitStatus=143
 

@@ -5,7 +5,7 @@ cache:
 variables:
    VERSION: 1.0.${CI_COMMIT_SHORT_SHA}
    MAVEN_REPO_PATH: ${CI_PROJECT_DIR}/.m2/repository
-   JAVA_OPTS: -XX:MaxRAMPercentage=90 # для того, чтобы Maven не съел всю свободную оперативку
+   JAVA_OPTS: -XX:MaxRAMPercentage=90
 
 stages:
    - build
@@ -17,11 +17,12 @@ build:
    image: maven:3.8-openjdk-17
    script:
       - cd backend
+      - export SPRING_FLYWAY_ENABLED=false
       - >
          mvn package
          -Dversion.application=${VERSION}
          -Dmaven.repo.local=${MAVEN_REPO_PATH}
-   rules: # rules и only в данных случаях взаимозаменяемы
+   rules:
       - changes:
            - backend/**/*
 
@@ -42,12 +43,9 @@ deploy:
    stage: deploy
    image: alpine:3.15
    before_script:
-     # устанавливаем ssh-agent и openssh-клиент при необходимости
      - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client )
      - eval $(ssh-agent -s)
-     # добавляем приватный ключ из переменной CI
      - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
-     # подготавливаем директорию ~/.ssh и known_hosts
      - mkdir -p ~/.ssh
      - chmod 700 ~/.ssh
      - |
@@ -62,7 +60,16 @@ deploy:
    script:
      - scp ./backend/sausage-store-backend.service ${DEV_USER}@${DEV_HOST}:/home/${DEV_USER}/sausage-store-backend.service
      - |
-       ssh ${DEV_USER}@${DEV_HOST} "export VERSION=${VERSION} NEXUS_REPO_URL=${NEXUS_REPO_URL} NEXUS_REPO_BACKEND_NAME=${NEXUS_REPO_BACKEND_NAME} NEXUS_REPO_USER=${NEXUS_REPO_USER} NEXUS_REPO_PASS=${NEXUS_REPO_PASS} && /bin/bash -s" < ./backend/deploy.sh
+       ssh ${DEV_USER}@${DEV_HOST} "export VERSION=${VERSION} \
+         NEXUS_REPO_URL=${NEXUS_REPO_URL} \
+         NEXUS_REPO_BACKEND_NAME=${NEXUS_REPO_BACKEND_NAME} \
+         NEXUS_REPO_USER=${NEXUS_REPO_USER} \
+         NEXUS_REPO_PASS=${NEXUS_REPO_PASS} \
+         PSQL_USER=${PSQL_USER} \
+         PSQL_PASSWORD=${PSQL_PASSWORD} \
+         PSQL_HOST=${PSQL_HOST} \
+         PSQL_DBNAME=${PSQL_DBNAME} \
+         PSQL_PORT=${PSQL_PORT} && /bin/bash -s" < ./backend/deploy.sh
    environment:
      name: production/backend
      url: http://std-043-16.praktikum-services.tech/api/products
