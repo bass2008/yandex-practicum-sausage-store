@@ -19,6 +19,18 @@ FROM eclipse-temurin:17-jre-jammy
 
 WORKDIR /app
 
+# Install Yandex CA certificate
+RUN apt-get update && apt-get install -y wget ca-certificates && \
+    mkdir -p /usr/local/share/ca-certificates/yandex && \
+    wget "https://storage.yandexcloud.net/cloud-certs/CA.pem" \
+         -O /usr/local/share/ca-certificates/yandex/YandexInternalRootCA.crt && \
+    update-ca-certificates && \
+    keytool -importcert -noprompt -trustcacerts -alias yandex \
+            -file /usr/local/share/ca-certificates/yandex/YandexInternalRootCA.crt \
+            -keystore $JAVA_HOME/lib/security/cacerts \
+            -storepass changeit && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+
 # Copy the built JAR from builder stage
 COPY --from=builder /app/target/*.jar app.jar
 
@@ -32,6 +44,12 @@ ENV PSQL_PASSWORD=""
 ENV PSQL_HOST=""
 ENV PSQL_PORT=""
 ENV PSQL_DBNAME=""
+ENV MONGO_USER=""
+ENV MONGO_PASSWORD=""
+ENV MONGO_HOST=""
+ENV MONGO_DATABASE=""
+ENV MONGO_PORT=""
+ENV MONGO_REPLICA_SET=""
 
 # Spring Boot and Flyway configuration
 ENV SPRING_FLYWAY_ENABLED=true

@@ -6,6 +6,12 @@ sed -e "s|%PSQL_USER%|${PSQL_USER}|g" \
     -e "s|%PSQL_HOST%|${PSQL_HOST}|g" \
     -e "s|%PSQL_DBNAME%|${PSQL_DBNAME}|g" \
     -e "s|%PSQL_PORT%|${PSQL_PORT}|g" \
+    -e "s|%MONGO_USER%|${MONGO_USER}|g" \
+    -e "s|%MONGO_PASSWORD%|${MONGO_PASSWORD}|g" \
+    -e "s|%MONGO_HOST%|${MONGO_HOST}|g" \
+    -e "s|%MONGO_DATABASE%|${MONGO_DATABASE}|g" \
+    -e "s|%MONGO_PORT%|${MONGO_PORT}|g" \
+    -e "s|%MONGO_REPLICA_SET%|${MONGO_REPLICA_SET}|g" \
     /home/ansible/sausage-store-backend.service > /tmp/sausage-store-backend.service
 
 sudo cp -f /tmp/sausage-store-backend.service /etc/systemd/system/sausage-store-backend.service
