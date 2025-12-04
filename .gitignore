@@ -38,3 +38,7 @@ bin/
 build/
 /bin1/
 java/build/**
+
+# Environment variables
+.env
+*.env
