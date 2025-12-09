@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: sausage-store-backend
+    container_name: sausage-store-backend
+    env_file:
+      - .env
+    environment:
+      - SPRING_FLYWAY_ENABLED=true
+    networks:
+      - sausage-net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    image: sausage-frontend
+    container_name: sausage-frontend
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    networks:
+      - sausage-net
+    restart: unless-stopped
+
+networks:
+  sausage-net:
+    driver: bridge
