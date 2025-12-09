@@ -3,118 +3,70 @@ cache:
     - frontend/dist/frontend
 
 variables:
-  VERSION: 1.0.${CI_COMMIT_SHORT_SHA}
+  VERSION: 1.0.${CI_PIPELINE_ID}
 
 stages:
-   - build
-   - release
-   - deploy
+  - build
+  - release
+  - deploy
 
 build:
-   stage: build
-   image: node:16-alpine
-   script:
-     - cd frontend
-     - npm install
-     - npm run build
-   artifacts:
-     paths:
-       - frontend/dist/frontend
-   only:
-     changes:
-     - frontend/**/*
+  stage: build
+  image:
+    name: gcr.io/kaniko-project/executor:v1.9.0-debug
+    entrypoint: [""]
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}/frontend"
+      --dockerfile "${CI_PROJECT_DIR}/frontend/Dockerfile"
+      --destination "${CI_REGISTRY_IMAGE}/sausage-frontend:$CI_COMMIT_SHA"
+      --cache=true
+  rules:
+    - changes:
+        - frontend/**/*
 
 release:
-   stage: release
-   image: alpine:3.15
-   needs:
-     - job: build
-       artifacts: true
-   before_script:
-     - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client )
-     - eval $(ssh-agent -s)
-     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
-     - mkdir -p ~/.ssh
-     - chmod 700 ~/.ssh 
-     - |
-       if [ -n "$DEV_HOST" ]; then
-         ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-       fi
-     - |
-       if [ -n "$SSH_KNOWN_HOSTS" ]; then
-         echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
-       fi
-     - chmod 644 ~/.ssh/known_hosts || true
-   artifacts:
-     paths:
-       - frontend/dist/frontend
-   script:
-     - tar czvf sausage-store-${VERSION}.tar.gz -C frontend/dist frontend
-     - scp sausage-store-${VERSION}.tar.gz ${DEV_USER}@${DEV_HOST}:/tmp/frontend-dist-${VERSION}.tar.gz
-   only:
-     changes:
-     - frontend/**/*
+  variables:
+    GIT_STRATEGY: none
+  image:
+    name: gcr.io/go-containerregistry/crane:debug
+    entrypoint: [""]
+  cache: []
+  stage: release
+  before_script:
+    - crane auth login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - crane tag $CI_REGISTRY_IMAGE/sausage-frontend:$CI_COMMIT_SHA $VERSION
+  rules:
+    - changes:
+        - frontend/**/*
 
-deploy:
-   stage: deploy
-   image: alpine:3.15
-   before_script:
-     - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client rsync )
-     - eval $(ssh-agent -s)
-     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
-     - mkdir -p ~/.ssh
-     - chmod 700 ~/.ssh
-     - |
-       if [ -n "$DEV_HOST" ]; then
-         ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-       fi
-     - |
-       if [ -n "$SSH_KNOWN_HOSTS" ]; then
-         echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
-       fi
-     - chmod 644 ~/.ssh/known_hosts || true
-   script:
-     - scp frontend/deploy.sh ${DEV_USER}@${DEV_HOST}:/tmp/frontend-deploy.sh
-     - ssh ${DEV_USER}@${DEV_HOST} "chmod +x /tmp/frontend-deploy.sh"
-     - ssh ${DEV_USER}@${DEV_HOST} "/tmp/frontend-deploy.sh /tmp/frontend-dist-${VERSION}.tar.gz"
-   needs:
-     - job: build
-       artifacts: false
-   environment:
-     name: production/frontend
-     url: http://std-043-16.praktikum-services.tech/
-     deployment_tier: production
-   only:
-     changes:
-     - frontend/**/*
-
-rollback-frontend:
-   stage: deploy
-   image: alpine:3.15
-   before_script:
-     - command -v ssh-agent >/dev/null || ( apk update && apk add --no-cache openssh-client rsync )
-     - eval $(ssh-agent -s)
-     - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
-     - mkdir -p ~/.ssh
-     - chmod 700 ~/.ssh
-     - |
-       if [ -n "$DEV_HOST" ]; then
-         ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-       fi
-     - |
-       if [ -n "$SSH_KNOWN_HOSTS" ]; then
-         echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
-       fi
-     - chmod 644 ~/.ssh/known_hosts || true
-   script:
-     - |
-       TARGET_VERSION=${ROLLBACK_VERSION:-$VERSION}
-       echo "Rollback frontend to version ${TARGET_VERSION}"
-       export VERSION="$TARGET_VERSION"
-     - scp frontend/deploy.sh ${DEV_USER}@${DEV_HOST}:/tmp/frontend-deploy.sh
-     - ssh ${DEV_USER}@${DEV_HOST} "chmod +x /tmp/frontend-deploy.sh"
-     - ssh ${DEV_USER}@${DEV_HOST} "ARCHIVE_PATH=/tmp/frontend-dist-${VERSION}.tar.gz /tmp/frontend-deploy.sh"
-   environment:
-     name: production/frontend
-   when: manual
-   allow_failure: true
+deploy-frontend:
+  stage: deploy
+  image: alpine:3.18
+  before_script:
+    - apk add openssh-client bash gettext
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - |
+      if [ -n "$DEV_HOST" ]; then
+        ssh-keyscan -H "$DEV_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+      fi
+    - |
+      if [ -n "$SSH_KNOWN_HOSTS" ]; then
+        echo "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+      fi
+    - chmod 644 ~/.ssh/known_hosts || true
+  script:
+    - ssh ${DEV_USER}@${DEV_HOST} "mkdir -p /tmp/${CI_PROJECT_PATH}/frontend/"
+    - scp ./frontend/default.conf ${DEV_USER}@${DEV_HOST}:/tmp/${CI_PROJECT_PATH}/frontend/default.conf
+    - envsubst < ./frontend/deploy.sh | ssh ${DEV_USER}@${DEV_HOST}
+  environment:
+    name: production/frontend
+    url: $PUBLIC_URL
+    deployment_tier: production
+  rules:
+    - changes:
+        - frontend/**/*

@@ -1,30 +1,16 @@
-#!/bin/bash
+#! /bin/bash
 set -xe
 
-sed -e "s|%PSQL_USER%|${PSQL_USER}|g" \
-    -e "s|%PSQL_PASSWORD%|${PSQL_PASSWORD}|g" \
-    -e "s|%PSQL_HOST%|${PSQL_HOST}|g" \
-    -e "s|%PSQL_DBNAME%|${PSQL_DBNAME}|g" \
-    -e "s|%PSQL_PORT%|${PSQL_PORT}|g" \
-    -e "s|%MONGO_USER%|${MONGO_USER}|g" \
-    -e "s|%MONGO_PASSWORD%|${MONGO_PASSWORD}|g" \
-    -e "s|%MONGO_HOST%|${MONGO_HOST}|g" \
-    -e "s|%MONGO_DATABASE%|${MONGO_DATABASE}|g" \
-    -e "s|%MONGO_PORT%|${MONGO_PORT}|g" \
-    -e "s|%MONGO_REPLICA_SET%|${MONGO_REPLICA_SET}|g" \
-    /home/ansible/sausage-store-backend.service > /tmp/sausage-store-backend.service
+# disable old systemd service if it exists (migration to docker-based deploy)
+sudo systemctl disable --now sausage-store-backend || true
 
-sudo cp -f /tmp/sausage-store-backend.service /etc/systemd/system/sausage-store-backend.service
-sudo rm -f /tmp/sausage-store-backend.service
-
-sudo mkdir -p /opt/sausage-store/bin
-
-sudo rm -f /opt/sausage-store/bin/sausage-store.jar || true
-curl -u "${NEXUS_REPO_USER}:${NEXUS_REPO_PASS}" -o sausage-store.jar \
-  "${NEXUS_REPO_URL}/repository/${NEXUS_REPO_BACKEND_NAME}/com/yandex/practicum/devops/sausage-store/${VERSION}/sausage-store-${VERSION}.jar"
-sudo cp ./sausage-store.jar /opt/sausage-store/bin/sausage-store.jar
-sudo chown backend:backend /opt/sausage-store/bin/sausage-store.jar
-sudo chmod 640 /opt/sausage-store/bin/sausage-store.jar
-
-sudo systemctl daemon-reload
-sudo systemctl restart sausage-store-backend
+sudo docker login -u ${CI_REGISTRY_USER} -p ${CI_REGISTRY_PASSWORD} ${CI_REGISTRY}
+sudo docker network create -d bridge sausage_network || true
+sudo docker rm -f sausage-backend || true
+sudo docker run --rm -d --name sausage-backend \
+     --env SPRING_DATASOURCE_URL="${SPRING_DATASOURCE_URL}" \
+     --env SPRING_DATASOURCE_USERNAME="${SPRING_DATASOURCE_USERNAME}" \
+     --env SPRING_DATASOURCE_PASSWORD="${SPRING_DATASOURCE_PASSWORD}" \
+     --env SPRING_DATASOURCE_MONGO_URL="${SPRING_DATASOURCE_MONGO_URL}" \
+     --network=sausage_network \
+     "${CI_REGISTRY_IMAGE}"/sausage-backend:${VERSION}
