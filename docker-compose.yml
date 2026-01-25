@@ -1,0 +1,91 @@
+version: '3.8'
+
+services:
+  backend-blue:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${VERSION:-1.0.0}
+    image: sausage-store-backend
+    container_name: sausage-store-backend-blue
+    env_file:
+      - .env
+    environment:
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 1
+      SPRING_FLYWAY_ENABLED: "false"
+    ports:
+      - "8080:8080"
+    networks:
+      sausage-net:
+        aliases:
+          - ${BACKEND_BLUE_ALIAS:-backend-blue}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  backend-green:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${VERSION:-1.0.0}
+    image: sausage-store-backend
+    container_name: sausage-store-backend-green
+    env_file:
+      - .env
+    environment:
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 1
+      SPRING_FLYWAY_ENABLED: "false"
+    ports:
+      - "8081:8080"
+    networks:
+      sausage-net:
+        aliases:
+          - ${BACKEND_GREEN_ALIAS:-backend-green}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  backend-report:
+    build:
+      context: ./backend-report
+      dockerfile: Dockerfile
+    image: sausage-store-backend-report
+    container_name: sausage-store-backend-report
+    env_file:
+      - .env
+    environment:
+      PORT: ${REPORT_PORT:-8080}
+      DB: ${REPORT_DB}
+    networks:
+      - sausage-net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: sausage-frontend
+    container_name: sausage-frontend
+    depends_on:
+      - backend-blue
+      - backend-green
+      - backend-report
+    ports:
+      - "80:80"
+    networks:
+      - sausage-net
+    restart: unless-stopped
+
+networks:
+  sausage-net:
+    driver: bridge
