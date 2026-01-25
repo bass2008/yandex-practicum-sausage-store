@@ -20,8 +20,8 @@ FROM eclipse-temurin:17-jre-jammy
 
 WORKDIR /app
 
-# Install Yandex CA certificate
-RUN apt-get update && apt-get install -y wget ca-certificates && \
+# Install Yandex CA certificate and curl for healthchecks
+RUN apt-get update && apt-get install -y wget curl ca-certificates && \
     mkdir -p /usr/local/share/ca-certificates/yandex && \
     wget "https://storage.yandexcloud.net/cloud-certs/CA.pem" \
          -O /usr/local/share/ca-certificates/yandex/YandexInternalRootCA.crt && \
