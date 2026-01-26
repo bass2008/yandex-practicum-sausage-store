@@ -1,5 +1,6 @@
 stages:
   - module-pipelines
+  - deploy
 
 frontend:
   stage: module-pipelines
@@ -21,3 +22,11 @@ backend-report:
     include:
       - "/backend-report/.gitlab-ci.yml"
     strategy: depend
+
+trigger-infrastructure-deploy:
+  stage: deploy
+  trigger:
+    project: std-043-16/infrastructure
+    branch: kubernetes
+  only:
+    - main
